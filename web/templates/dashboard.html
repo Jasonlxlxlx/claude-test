@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NQ Futures Dashboard</title>
+    <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: 'Segoe UI', system-ui, sans-serif; background: #0a0e17; color: #e0e0e0; }
+
+        .header {
+            display: flex; align-items: center; justify-content: space-between;
+            padding: 12px 24px; background: #111827; border-bottom: 1px solid #1f2937;
+        }
+        .header h1 { font-size: 20px; color: #f9fafb; }
+        .price-ticker {
+            font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums;
+        }
+        .price-up { color: #22c55e; }
+        .price-down { color: #ef4444; }
+        .price-flat { color: #e0e0e0; }
+
+        .status-bar {
+            display: flex; gap: 24px; padding: 8px 24px;
+            background: #111827; border-bottom: 1px solid #1f2937; font-size: 13px;
+        }
+        .status-item { display: flex; gap: 6px; }
+        .status-label { color: #6b7280; }
+        .status-value { color: #d1d5db; font-weight: 500; }
+
+        .main { display: grid; grid-template-columns: 1fr 320px; gap: 0; height: calc(100vh - 100px); }
+
+        .chart-area { padding: 16px; overflow: hidden; }
+        #chart { width: 100%; height: 60%; }
+        #volume-chart { width: 100%; height: 15%; }
+        #indicator-chart { width: 100%; height: 25%; }
+
+        .sidebar {
+            background: #111827; border-left: 1px solid #1f2937;
+            display: flex; flex-direction: column; overflow-y: auto;
+        }
+        .sidebar-section {
+            padding: 16px; border-bottom: 1px solid #1f2937;
+        }
+        .sidebar-section h3 {
+            font-size: 12px; text-transform: uppercase; letter-spacing: 1px;
+            color: #6b7280; margin-bottom: 12px;
+        }
+
+        .indicator-grid {
+            display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
+        }
+        .ind-card {
+            background: #1f2937; border-radius: 6px; padding: 8px 10px;
+        }
+        .ind-label { font-size: 11px; color: #6b7280; }
+        .ind-value { font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+        .order-form { display: flex; flex-direction: column; gap: 8px; }
+        .btn-row { display: flex; gap: 8px; }
+        .btn {
+            flex: 1; padding: 10px; border: none; border-radius: 6px;
+            font-weight: 600; cursor: pointer; font-size: 14px;
+        }
+        .btn-buy { background: #16a34a; color: white; }
+        .btn-buy:hover { background: #15803d; }
+        .btn-sell { background: #dc2626; color: white; }
+        .btn-sell:hover { background: #b91c1c; }
+        .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+        input, select {
+            background: #1f2937; border: 1px solid #374151; color: #e0e0e0;
+            padding: 8px 10px; border-radius: 6px; font-size: 13px; width: 100%;
+        }
+
+        .orders-list { font-size: 12px; }
+        .order-row {
+            display: flex; justify-content: space-between; padding: 6px 0;
+            border-bottom: 1px solid #1f2937;
+        }
+        .order-buy { color: #22c55e; }
+        .order-sell { color: #ef4444; }
+
+        .connection-dot {
+            width: 8px; height: 8px; border-radius: 50%;
+            display: inline-block; margin-right: 6px;
+        }
+        .connected { background: #22c55e; }
+        .disconnected { background: #ef4444; }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>NQ Futures</h1>
+        <div>
+            <span class="price-ticker price-flat" id="live-price">--</span>
+            <span id="price-change" style="font-size:14px; margin-left:8px;"></span>
+        </div>
+        <div style="font-size:13px;">
+            <span class="connection-dot disconnected" id="ws-dot"></span>
+            <span id="ws-status">Disconnected</span>
+        </div>
+    </div>
+
+    <div class="status-bar">
+        <div class="status-item">
+            <span class="status-label">High:</span>
+            <span class="status-value" id="day-high">--</span>
+        </div>
+        <div class="status-item">
+            <span class="status-label">Low:</span>
+            <span class="status-value" id="day-low">--</span>
+        </div>
+        <div class="status-item">
+            <span class="status-label">Volume:</span>
+            <span class="status-value" id="day-vol">--</span>
+        </div>
+        <div class="status-item">
+            <span class="status-label">VWAP:</span>
+            <span class="status-value" id="day-vwap">--</span>
+        </div>
+    </div>
+
+    <div class="main">
+        <div class="chart-area">
+            <div id="chart"></div>
+            <div id="volume-chart"></div>
+            <div id="indicator-chart"></div>
+        </div>
+
+        <div class="sidebar">
+            <!-- Indicators Panel -->
+            <div class="sidebar-section">
+                <h3>Indicators</h3>
+                <div class="indicator-grid">
+                    <div class="ind-card">
+                        <div class="ind-label">RSI (14)</div>
+                        <div class="ind-value" id="ind-rsi">--</div>
+                    </div>
+                    <div class="ind-card">
+                        <div class="ind-label">ATR (14)</div>
+                        <div class="ind-value" id="ind-atr">--</div>
+                    </div>
+                    <div class="ind-card">
+                        <div class="ind-label">EMA 9</div>
+                        <div class="ind-value" id="ind-ema9">--</div>
+                    </div>
+                    <div class="ind-card">
+                        <div class="ind-label">EMA 21</div>
+                        <div class="ind-value" id="ind-ema21">--</div>
+                    </div>
+                    <div class="ind-card">
+                        <div class="ind-label">MACD</div>
+                        <div class="ind-value" id="ind-macd">--</div>
+                    </div>
+                    <div class="ind-card">
+                        <div class="ind-label">Signal</div>
+                        <div class="ind-value" id="ind-signal">--</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Order Entry -->
+            <div class="sidebar-section">
+                <h3>Order Entry</h3>
+                <div class="order-form">
+                    <select id="order-type">
+                        <option value="market">Market</option>
+                        <option value="limit">Limit</option>
+                        <option value="stop">Stop</option>
+                    </select>
+                    <input type="number" id="order-qty" value="1" min="1" max="10" placeholder="Qty">
+                    <input type="number" id="order-price" placeholder="Price (for limit/stop)" step="0.25" style="display:none;">
+                    <div class="btn-row">
+                        <button class="btn btn-buy" onclick="submitOrder('buy')">BUY</button>
+                        <button class="btn btn-sell" onclick="submitOrder('sell')">SELL</button>
+                    </div>
+                    <div id="order-msg" style="font-size:12px; color:#6b7280; min-height:18px;"></div>
+                </div>
+            </div>
+
+            <!-- Recent Orders -->
+            <div class="sidebar-section">
+                <h3>Recent Orders</h3>
+                <div class="orders-list" id="orders-list">
+                    <div style="color:#6b7280;">No orders yet</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+<script>
+// --- Config ---
+const API = '';
+const WS_URL = `ws://${location.host}/ws/price`;
+let lastPrice = null;
+let dayHigh = -Infinity, dayLow = Infinity, dayVol = 0;
+
+// --- WebSocket ---
+function connectWS() {
+    const ws = new WebSocket(WS_URL);
+    const dot = document.getElementById('ws-dot');
+    const status = document.getElementById('ws-status');
+
+    ws.onopen = () => { dot.className = 'connection-dot connected'; status.textContent = 'Live'; };
+    ws.onclose = () => { dot.className = 'connection-dot disconnected'; status.textContent = 'Reconnecting...'; setTimeout(connectWS, 2000); };
+    ws.onerror = () => ws.close();
+    ws.onmessage = (e) => {
+        const d = JSON.parse(e.data);
+        updateTicker(d.price);
+        if (d.price > dayHigh) { dayHigh = d.price; document.getElementById('day-high').textContent = dayHigh.toFixed(2); }
+        if (d.price < dayLow)  { dayLow = d.price;  document.getElementById('day-low').textContent  = dayLow.toFixed(2); }
+    };
+}
+
+function updateTicker(price) {
+    const el = document.getElementById('live-price');
+    el.textContent = price.toFixed(2);
+    if (lastPrice !== null) {
+        el.className = 'price-ticker ' + (price > lastPrice ? 'price-up' : price < lastPrice ? 'price-down' : 'price-flat');
+    }
+    lastPrice = price;
+}
+
+// --- Charts ---
+const darkLayout = {
+    paper_bgcolor: '#0a0e17', plot_bgcolor: '#0a0e17',
+    font: { color: '#9ca3af', size: 11 },
+    xaxis: { gridcolor: '#1f2937', linecolor: '#1f2937' },
+    yaxis: { gridcolor: '#1f2937', linecolor: '#1f2937', side: 'right' },
+    margin: { l: 10, r: 60, t: 10, b: 30 },
+    showlegend: false,
+};
+
+async function loadChart() {
+    const [bars, inds] = await Promise.all([
+        fetch(`${API}/api/bars/1m?limit=200`).then(r => r.json()),
+        fetch(`${API}/api/indicators/1m?limit=200`).then(r => r.json()),
+    ]);
+
+    if (!bars.length) {
+        Plotly.newPlot('chart', [], {...darkLayout, annotations: [{
+            text: 'Waiting for data... Start the pipeline with: python main.py',
+            showarrow: false, font: {size: 16, color: '#6b7280'}, xref: 'paper', yref: 'paper', x: 0.5, y: 0.5
+        }]});
+        return;
+    }
+
+    const ts = bars.map(b => b.timestamp);
+
+    // Candlestick
+    const candle = {
+        x: ts, open: bars.map(b=>b.open), high: bars.map(b=>b.high),
+        low: bars.map(b=>b.low), close: bars.map(b=>b.close),
+        type: 'candlestick',
+        increasing: { line: { color: '#22c55e' }, fillcolor: '#16a34a' },
+        decreasing: { line: { color: '#ef4444' }, fillcolor: '#dc2626' },
+    };
+
+    const traces = [candle];
+
+    // Overlay indicators if available
+    if (inds.length) {
+        const its = inds.map(i => i.timestamp);
+        if (inds[0].ema_9)    traces.push({ x: its, y: inds.map(i=>i.ema_9),    type:'scatter', line:{color:'#f59e0b',width:1}, name:'EMA9' });
+        if (inds[0].ema_21)   traces.push({ x: its, y: inds.map(i=>i.ema_21),   type:'scatter', line:{color:'#3b82f6',width:1}, name:'EMA21' });
+        if (inds[0].bb_upper) traces.push({ x: its, y: inds.map(i=>i.bb_upper), type:'scatter', line:{color:'#6b7280',width:1,dash:'dot'}, name:'BB+' });
+        if (inds[0].bb_lower) traces.push({ x: its, y: inds.map(i=>i.bb_lower), type:'scatter', line:{color:'#6b7280',width:1,dash:'dot'}, name:'BB-' });
+
+        // Update sidebar indicators
+        const last = inds[inds.length - 1];
+        if (last.rsi_14)      document.getElementById('ind-rsi').textContent    = last.rsi_14.toFixed(1);
+        if (last.atr_14)      document.getElementById('ind-atr').textContent    = last.atr_14.toFixed(2);
+        if (last.ema_9)       document.getElementById('ind-ema9').textContent   = last.ema_9.toFixed(2);
+        if (last.ema_21)      document.getElementById('ind-ema21').textContent  = last.ema_21.toFixed(2);
+        if (last.macd)        document.getElementById('ind-macd').textContent   = last.macd.toFixed(2);
+        if (last.macd_signal) document.getElementById('ind-signal').textContent = last.macd_signal.toFixed(2);
+    }
+
+    Plotly.newPlot('chart', traces, {
+        ...darkLayout, xaxis: { ...darkLayout.xaxis, rangeslider: {visible: false} },
+        showlegend: true, legend: { x: 0, y: 1, font: {size:10, color:'#6b7280'}, bgcolor: 'transparent' },
+    }, {responsive: true});
+
+    // Volume
+    const volColors = bars.map(b => b.close >= b.open ? '#16a34a88' : '#dc262688');
+    Plotly.newPlot('volume-chart', [{ x: ts, y: bars.map(b=>b.volume), type:'bar', marker:{color:volColors} }],
+        {...darkLayout, yaxis:{...darkLayout.yaxis, title:'Vol'}}, {responsive:true});
+
+    // RSI subplot
+    if (inds.length) {
+        const its = inds.map(i=>i.timestamp);
+        Plotly.newPlot('indicator-chart', [
+            { x: its, y: inds.map(i=>i.rsi_14), type:'scatter', line:{color:'#a78bfa',width:1.5}, name:'RSI' },
+            { x: [its[0],its[its.length-1]], y: [70,70], type:'scatter', line:{color:'#ef444466',width:1,dash:'dash'}, name:'OB' },
+            { x: [its[0],its[its.length-1]], y: [30,30], type:'scatter', line:{color:'#22c55e66',width:1,dash:'dash'}, name:'OS' },
+        ], {...darkLayout, yaxis:{...darkLayout.yaxis, title:'RSI', range:[0,100]}}, {responsive:true});
+    }
+}
+
+// --- Orders ---
+document.getElementById('order-type').addEventListener('change', function() {
+    document.getElementById('order-price').style.display = this.value === 'market' ? 'none' : 'block';
+});
+
+async function submitOrder(side) {
+    const type = document.getElementById('order-type').value;
+    const qty  = document.getElementById('order-qty').value;
+    const price = document.getElementById('order-price').value;
+    const msg  = document.getElementById('order-msg');
+
+    let url = `${API}/api/orders?side=${side}&order_type=${type}&quantity=${qty}`;
+    if (price && type !== 'market') url += `&price=${price}`;
+
+    try {
+        const res = await fetch(url, {method:'POST'});
+        const data = await res.json();
+        msg.textContent = data.message;
+        msg.style.color = data.success ? '#22c55e' : '#ef4444';
+        loadOrders();
+    } catch(e) {
+        msg.textContent = 'Order failed: ' + e.message;
+        msg.style.color = '#ef4444';
+    }
+}
+
+async function loadOrders() {
+    try {
+        const orders = await fetch(`${API}/api/orders?limit=10`).then(r=>r.json());
+        const el = document.getElementById('orders-list');
+        if (!orders.length) { el.innerHTML = '<div style="color:#6b7280">No orders yet</div>'; return; }
+        el.innerHTML = orders.map(o => `
+            <div class="order-row">
+                <span class="${o.side==='buy'?'order-buy':'order-sell'}">${o.side.toUpperCase()} ${o.quantity}</span>
+                <span>${o.order_type}</span>
+                <span>${o.status}</span>
+            </div>`).join('');
+    } catch(e) {}
+}
+
+// --- Init ---
+connectWS();
+loadChart();
+loadOrders();
+setInterval(loadChart, 30000);   // refresh chart every 30s
+setInterval(loadOrders, 10000);  // refresh orders every 10s
+</script>
+</body>
+</html>
